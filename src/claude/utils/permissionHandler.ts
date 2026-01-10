@@ -1,8 +1,15 @@
 /**
  * Permission Handler for canCallTool integration
- * 
+ *
+ * input: Session for client access, SDK messages for tool call tracking
+ * output: Permission results (allow/deny), agentState updates
+ * pos: Handler layer - bridges SDK tool calls to mobile approval flow
+ *
  * Replaces the MCP permission server with direct SDK integration.
  * Handles tool permission requests, responses, and state management.
+ * Uses category-based RPC registration for phase2 remote control.
+ *
+ * 一旦我被更新，务必更新我的开头注释，以及所属的文件夹的CLAUDE.md。
  */
 
 import { logger } from "@/lib";
@@ -199,20 +206,22 @@ export class PermissionHandler {
             if (this.onPermissionRequestCallback) {
                 this.onPermissionRequestCallback(id);
             }
-            
-            // Send push notification
-            this.session.api.push().sendToAllDevices(
-                'Permission Request',
-                `Claude wants to ${getToolName(toolName)}`,
-                {
+
+            // Create encrypted notification payload for Web Push
+            const notificationPayload = {
+                type: 'approval_request' as const,
+                title: 'Permission Request',
+                body: `Claude wants to ${getToolName(toolName)}`,
+                data: {
+                    type: 'approval_request' as const,
                     sessionId: this.session.client.sessionId,
                     requestId: id,
-                    tool: toolName,
-                    type: 'permission_request'
-                }
-            );
+                },
+                timestamp: Date.now()
+            };
+            const encryptedPayload = this.session.client.encryptForPush(notificationPayload);
 
-            // Update agent state
+            // Update agent state with push notification
             this.session.client.updateAgentState((currentState) => ({
                 ...currentState,
                 requests: {
@@ -223,7 +232,12 @@ export class PermissionHandler {
                         createdAt: Date.now()
                     }
                 }
-            }));
+            }), {
+                encryptedPayload,
+                urgency: 'high',
+                notificationType: 'approval_request',
+                requestId: id
+            });
 
             logger.debug(`Permission request sent for tool call ${id}: ${toolName}`);
         });
@@ -374,49 +388,55 @@ export class PermissionHandler {
 
     /**
      * Sets up the client handler for permission responses
+     * Uses category-based RPC registration for phase2 remote control
+     * RPC method: {sessionId}:permission.respond
      */
     private setupClientHandler(): void {
-        this.session.client.rpcHandlerManager.registerHandler<PermissionResponse, void>('permission', async (message) => {
-            logger.debug(`Permission response: ${JSON.stringify(message)}`);
+        this.session.client.rpcHandlerManager.registerPermissionHandler(
+            async (message: PermissionResponse): Promise<{ success: boolean; error?: string }> => {
+                logger.debug(`Permission response: ${JSON.stringify(message)}`);
 
-            const id = message.id;
-            const pending = this.pendingRequests.get(id);
+                const id = message.id;
+                const pending = this.pendingRequests.get(id);
 
-            if (!pending) {
-                logger.debug('Permission request not found or already resolved');
-                return;
-            }
+                if (!pending) {
+                    logger.debug('Permission request not found or already resolved');
+                    return { success: false, error: 'Permission request not found or already resolved' };
+                }
 
-            // Store the response with timestamp
-            this.responses.set(id, { ...message, receivedAt: Date.now() });
-            this.pendingRequests.delete(id);
+                // Store the response with timestamp
+                this.responses.set(id, { ...message, receivedAt: Date.now() });
+                this.pendingRequests.delete(id);
 
-            // Handle the permission response based on tool type
-            this.handlePermissionResponse(message, pending);
+                // Handle the permission response based on tool type
+                this.handlePermissionResponse(message, pending);
 
-            // Move processed request to completedRequests
-            this.session.client.updateAgentState((currentState) => {
-                const request = currentState.requests?.[id];
-                if (!request) return currentState;
-                let r = { ...currentState.requests };
-                delete r[id];
-                return {
-                    ...currentState,
-                    requests: r,
-                    completedRequests: {
-                        ...currentState.completedRequests,
-                        [id]: {
-                            ...request,
-                            completedAt: Date.now(),
-                            status: message.approved ? 'approved' : 'denied',
-                            reason: message.reason,
-                            mode: message.mode,
-                            allowTools: message.allowTools
+                // Move processed request to completedRequests
+                this.session.client.updateAgentState((currentState) => {
+                    const request = currentState.requests?.[id];
+                    if (!request) return currentState;
+                    let r = { ...currentState.requests };
+                    delete r[id];
+                    return {
+                        ...currentState,
+                        requests: r,
+                        completedRequests: {
+                            ...currentState.completedRequests,
+                            [id]: {
+                                ...request,
+                                completedAt: Date.now(),
+                                status: message.approved ? 'approved' : 'denied',
+                                reason: message.reason,
+                                mode: message.mode,
+                                allowTools: message.allowTools
+                            }
                         }
-                    }
-                };
-            });
-        });
+                    };
+                });
+
+                return { success: true };
+            }
+        );
     }
 
     /**

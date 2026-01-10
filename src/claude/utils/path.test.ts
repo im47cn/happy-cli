@@ -1,11 +1,12 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { getProjectPath } from './path';
 import * as os from 'node:os';
 import { join } from 'node:path';
 
-vi.mock('node:os');
-
 describe('getProjectPath', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
   it('should return the default project path when CLAUDE_CONFIG_DIR is not set', () => {
     vi.spyOn(os, 'homedir').mockReturnValue('/home/user');
     const workingDirectory = '/path/to/project';

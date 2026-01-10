@@ -299,7 +299,44 @@ export class ApiSessionClient extends EventEmitter {
     }
 
     /**
+     * Execution state for remote control (Phase 2)
+     * @see phase2-remote-control design document section 2.3
+     */
+    private executionState: 'idle' | 'thinking' | 'waiting' | 'paused' = 'idle';
+    private currentTool: string | null = null;
+
+    /**
+     * Update execution state and optionally broadcast to connected clients
+     * @param state - New execution state
+     * @param currentTool - Current tool being executed (optional)
+     */
+    setExecutionState(state: 'idle' | 'thinking' | 'waiting' | 'paused', currentTool?: string | null): void {
+        const previousState = this.executionState;
+        this.executionState = state;
+        this.currentTool = currentTool ?? null;
+
+        if (previousState !== state) {
+            logger.debug(`[API] Execution state changed: ${previousState} -> ${state}${currentTool ? `, tool: ${currentTool}` : ''}`);
+        }
+    }
+
+    /**
+     * Get current execution state
+     */
+    getExecutionState(): 'idle' | 'thinking' | 'waiting' | 'paused' {
+        return this.executionState;
+    }
+
+    /**
+     * Get current tool being executed
+     */
+    getCurrentTool(): string | null {
+        return this.currentTool;
+    }
+
+    /**
      * Send a ping message to keep the connection alive
+     * Extended for Phase 2 to include executionState
      */
     keepAlive(thinking: boolean, mode: 'local' | 'remote') {
         if (process.env.DEBUG) { // too verbose for production
@@ -309,7 +346,9 @@ export class ApiSessionClient extends EventEmitter {
             sid: this.sessionId,
             time: Date.now(),
             thinking,
-            mode
+            mode,
+            executionState: this.executionState,
+            currentTool: this.currentTool
         });
     }
 
@@ -378,13 +417,24 @@ export class ApiSessionClient extends EventEmitter {
     /**
      * Update session agent state
      * @param handler - Handler function that returns the updated agent state
+     * @param pushNotification - Optional push notification to send with the state update
      */
-    updateAgentState(handler: (metadata: AgentState) => AgentState) {
+    updateAgentState(handler: (metadata: AgentState) => AgentState, pushNotification?: {
+        encryptedPayload: string,
+        urgency?: 'high' | 'normal' | 'low',
+        notificationType?: 'approval_request' | 'task_complete',
+        requestId?: string
+    }) {
         logger.debugLargeJson('Updating agent state', this.agentState);
         this.agentStateLock.inLock(async () => {
             await backoff(async () => {
                 let updated = handler(this.agentState || {});
-                const answer = await this.socket.emitWithAck('update-state', { sid: this.sessionId, expectedVersion: this.agentStateVersion, agentState: updated ? encodeBase64(encrypt(this.encryptionKey, this.encryptionVariant, updated)) : null });
+                const answer = await this.socket.emitWithAck('update-state', {
+                    sid: this.sessionId,
+                    expectedVersion: this.agentStateVersion,
+                    agentState: updated ? encodeBase64(encrypt(this.encryptionKey, this.encryptionVariant, updated)) : null,
+                    pushNotification
+                });
                 if (answer.result === 'success') {
                     this.agentState = answer.agentState ? decrypt(this.encryptionKey, this.encryptionVariant, decodeBase64(answer.agentState)) : null;
                     this.agentStateVersion = answer.version;
@@ -423,5 +473,13 @@ export class ApiSessionClient extends EventEmitter {
     async close() {
         logger.debug('[API] socket.close() called');
         this.socket.close();
+    }
+
+    /**
+     * Encrypt data for push notification payload
+     * Returns a base64 encoded encrypted string
+     */
+    encryptForPush(data: any): string {
+        return encodeBase64(encrypt(this.encryptionKey, this.encryptionVariant, data));
     }
 }

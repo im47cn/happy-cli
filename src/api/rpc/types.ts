@@ -45,3 +45,57 @@ export interface RpcHandlerConfig {
 export type RpcHandlerResult<T = any> =
     | { success: true; data: T }
     | { success: false; error: string };
+
+// ============================================================================
+// Remote Control RPC Types (Phase 2)
+// ============================================================================
+
+/**
+ * RPC method categories for remote control
+ * @see phase2-remote-control design document section 2.2
+ */
+export type RpcCategory = 'control' | 'permission' | 'state';
+
+/**
+ * RPC method actions by category
+ */
+export interface RpcCategoryActions {
+    control: 'pause' | 'resume' | 'terminate' | 'switchMode';
+    permission: 'respond';
+    state: 'query';
+}
+
+/**
+ * Full RPC method name with category and action
+ * Format: {category}.{action}
+ */
+export type RpcMethodName<C extends RpcCategory = RpcCategory> =
+    `${C}.${RpcCategoryActions[C] & string}`;
+
+/**
+ * Parsed RPC method information
+ */
+export interface ParsedRpcMethod {
+    sessionId: string;
+    category: RpcCategory;
+    action: string;
+    fullMethod: string;
+}
+
+/**
+ * Category-based handler registration
+ */
+export interface CategoryHandlerConfig<TParams = any, TResponse = any> {
+    category: RpcCategory;
+    action: string;
+    handler: RpcHandler<TParams, TResponse>;
+}
+
+/**
+ * Validation result for RPC method parsing
+ */
+export interface RpcMethodValidation {
+    valid: boolean;
+    error?: string;
+    parsed?: ParsedRpcMethod;
+}

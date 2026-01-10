@@ -106,6 +106,10 @@ export interface ClientToServerEvents {
     time: number;
     thinking: boolean;
     mode?: 'local' | 'remote';
+    /** Phase 2: Execution state for remote control */
+    executionState?: 'idle' | 'thinking' | 'waiting' | 'paused';
+    /** Phase 2: Current tool being executed */
+    currentTool?: string | null;
   }) => void
   'session-end': (data: { sid: string, time: number }) => void,
   'update-metadata': (data: { sid: string, expectedVersion: number, metadata: string }, cb: (answer: {
@@ -119,7 +123,17 @@ export interface ClientToServerEvents {
     version: number,
     metadata: string
   }) => void) => void,
-  'update-state': (data: { sid: string, expectedVersion: number, agentState: string | null }, cb: (answer: {
+  'update-state': (data: {
+    sid: string,
+    expectedVersion: number,
+    agentState: string | null,
+    pushNotification?: {
+      encryptedPayload: string,
+      urgency?: 'high' | 'normal' | 'low',
+      notificationType?: 'approval_request' | 'task_complete',
+      requestId?: string
+    }
+  }, cb: (answer: {
     result: 'error'
   } | {
     result: 'version-mismatch'
@@ -338,3 +352,38 @@ export type AgentState = {
     }
   }
 }
+
+// === PHASE 5: SESSION FORK TYPES ===
+
+/**
+ * Response from POST /v1/sessions/:sessionId/fork
+ * @see phase5-session-fork design spec section 2.4
+ */
+export const ForkSessionResponseSchema = z.object({
+  session: z.object({
+    id: z.string(),
+    seq: z.number(),
+    metadata: z.string(),
+    metadataVersion: z.number(),
+    agentState: z.string().nullable(),
+    agentStateVersion: z.number(),
+    dataEncryptionKey: z.string().nullable(),
+    active: z.boolean(),
+    activeAt: z.number(),
+    createdAt: z.number(),
+    updatedAt: z.number(),
+    forkedFromSessionId: z.string(),
+    forkPointMessageId: z.string().nullable()
+  }),
+  forkedFrom: z.object({
+    id: z.string(),
+    tag: z.string(),
+    createdAt: z.number()
+  }),
+  forkPoint: z.object({
+    messageId: z.string().nullable(),
+    timestamp: z.number()
+  })
+})
+
+export type ForkSessionResponse = z.infer<typeof ForkSessionResponseSchema>

@@ -384,6 +384,8 @@ export async function runClaude(credentials: Credentials, options: StartOptions 
         startingMode: options.startingMode,
         messageQueue,
         api,
+        apiSession: response,  // Phase 5: For fork operations
+        token: credentials.token,  // Phase 5: For creating new session clients after fork
         allowedTools: happyServer.toolNames.map(toolName => `mcp__happy__${toolName}`),
         onModeChange: (newMode) => {
             session.sendSessionEvent({ type: 'switch', mode: newMode });
