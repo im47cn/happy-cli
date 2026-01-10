@@ -1,6 +1,6 @@
 import axios from 'axios'
 import { logger } from '@/ui/logger'
-import type { AgentState, CreateSessionResponse, Metadata, Session, Machine, MachineMetadata, DaemonState } from '@/api/types'
+import type { AgentState, CreateSessionResponse, Metadata, Session, Machine, MachineMetadata, DaemonState, ForkSessionResponse } from '@/api/types'
 import { ApiSessionClient } from './apiSession';
 import { ApiMachineClient } from './apiMachine';
 import { decodeBase64, encodeBase64, getRandomBytes, encrypt, decrypt, libsodiumEncryptForPublicKey } from './encryption';
@@ -200,6 +200,54 @@ export class ApiClient {
     } catch (error) {
       logger.debug(`[API] [ERROR] Failed to register vendor token:`, error);
       throw new Error(`Failed to register vendor token: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Fork an existing session, creating a new session with copied messages.
+   * Used when switching from interactive to remote mode.
+   * @see phase5-session-fork design spec section 2.4
+   */
+  async forkSession(
+    sessionId: string,
+    encryptionKey: Uint8Array,
+    encryptionVariant: 'legacy' | 'dataKey'
+  ): Promise<Session | null> {
+    try {
+      const response = await axios.post<ForkSessionResponse>(
+        `${configuration.serverUrl}/v1/sessions/${sessionId}/fork`,
+        {},
+        {
+          headers: {
+            'Authorization': `Bearer ${this.credential.token}`,
+            'Content-Type': 'application/json'
+          },
+          timeout: 60000
+        }
+      )
+
+      const raw = response.data.session;
+      logger.debug(`[API] Session forked: ${raw.id} from ${sessionId}`);
+
+      // Decrypt and return the new session
+      const session: Session = {
+        id: raw.id,
+        seq: raw.seq,
+        metadata: decrypt(encryptionKey, encryptionVariant, decodeBase64(raw.metadata)),
+        metadataVersion: raw.metadataVersion,
+        agentState: raw.agentState ? decrypt(encryptionKey, encryptionVariant, decodeBase64(raw.agentState)) : null,
+        agentStateVersion: raw.agentStateVersion,
+        encryptionKey: encryptionKey,
+        encryptionVariant: encryptionVariant
+      };
+      return session;
+    } catch (error: any) {
+      if (error.response?.status === 404) {
+        logger.debug(`[API] Session not found for fork: ${sessionId}`);
+        return null;
+      }
+      logger.debug('[API] [ERROR] Failed to fork session:', error);
+      throw new Error(`Failed to fork session: ${error instanceof Error ? error.message : 'Unknown error'}`);
     }
   }
 
