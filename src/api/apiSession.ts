@@ -250,10 +250,10 @@ export class ApiSessionClient extends EventEmitter {
      * Send a generic agent message to the session.
      * Works for any agent type (Gemini, Codex, Claude, etc.)
      * 
-     * @param agentType - The type of agent sending the message (e.g., 'gemini', 'codex', 'claude')
+     * @param agentType - The type of agent sending the message (e.g., 'gemini', 'codex', 'claude', 'hermes', 'crush')
      * @param body - The message payload
      */
-    sendAgentMessage(agentType: 'gemini' | 'codex' | 'claude' | 'opencode', body: any) {
+    sendAgentMessage(agentType: 'gemini' | 'codex' | 'claude' | 'hermes' | 'crush' | 'opencode', body: any) {
         let content = {
             role: 'agent',
             content: {

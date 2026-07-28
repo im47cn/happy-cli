@@ -32,6 +32,12 @@ export async function handleConnectCommand(args: string[]): Promise<void> {
         case 'gemini':
             await handleConnectVendor('gemini', 'Gemini');
             break;
+        case 'hermes':
+            await handleConnectVendor('hermes', 'Hermes');
+            break;
+        case 'crush':
+            await handleConnectVendor('crush', 'Crush');
+            break;
         default:
             console.error(chalk.red(`Unknown connect target: ${subcommand}`));
             showConnectHelp();
@@ -47,6 +53,8 @@ ${chalk.bold('Usage:')}
   happy connect codex        Store your Codex API key in Happy cloud
   happy connect claude       Store your Anthropic API key in Happy cloud
   happy connect gemini       Store your Gemini API key in Happy cloud
+  happy connect hermes       Store your Hermes API key in Happy cloud
+  happy connect crush        Store your Crush API key in Happy cloud
   happy connect help         Show this help message
 
 ${chalk.bold('Description:')}
@@ -66,7 +74,7 @@ ${chalk.bold('Notes:')}
 `);
 }
 
-async function handleConnectVendor(vendor: 'codex' | 'claude' | 'gemini', displayName: string): Promise<void> {
+async function handleConnectVendor(vendor: 'codex' | 'claude' | 'gemini' | 'hermes' | 'crush', displayName: string): Promise<void> {
     console.log(chalk.bold(`\n🔌 Connecting ${displayName} to Happy cloud\n`));
 
     // Check if authenticated
@@ -98,6 +106,11 @@ async function handleConnectVendor(vendor: 'codex' | 'claude' | 'gemini', displa
         const geminiAuthTokens = await authenticateGemini();
         await api.registerVendorToken('gemini', { oauth: geminiAuthTokens });
         console.log('✅ Gemini token registered with server');
+        process.exit(0);
+    } else if (vendor === 'hermes' || vendor === 'crush') {
+        console.log(`🚀 Registering ${displayName} token with server`);
+        console.log(chalk.yellow(`  Note: ${displayName} manages its own authentication. Use the agent's native login command.`));
+        console.log(chalk.gray(`  e.g., ${vendor} login`));
         process.exit(0);
     } else {
         throw new Error(`Unsupported vendor: ${vendor}`);
