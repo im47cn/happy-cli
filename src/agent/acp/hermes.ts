@@ -50,7 +50,11 @@ export function createHermesBackend(options: HermesBackendOptions): AgentBackend
     args: hermesArgs,
     env: {
       ...options.env,
-      ...(options.cloudToken ? { HERMES_API_KEY: options.cloudToken } : {}),
+      ...(options.cloudToken
+        ? { HERMES_API_KEY: options.cloudToken }
+        : options.apiKey
+          ? { HERMES_API_KEY: options.apiKey }
+          : {}),
     },
     mcpServers: options.mcpServers,
     permissionHandler: options.permissionHandler,

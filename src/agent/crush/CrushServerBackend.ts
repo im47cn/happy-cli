@@ -20,6 +20,7 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { tmpdir, platform } from 'node:os';
 import http from 'node:http';
+import net from 'node:net';
 import type { RequestOptions } from 'node:http';
 import type {
   AgentBackend,
@@ -194,8 +195,9 @@ export class CrushServerBackend implements AgentBackend {
   private async startCrushServer(): Promise<void> {
     // Use a Unix socket on Unix-like systems, TCP on Windows
     if (platform() === 'win32') {
-      // Use a random TCP port on Windows
-      this.baseUrl = 'http://127.0.0.1:0';
+      // Find a free TCP port upfront so we know the actual port
+      this.serverPort = await this.findFreePort();
+      this.baseUrl = `http://127.0.0.1:${this.serverPort}`;
     } else {
       // Use a Unix domain socket
       this.socketPath = join(tmpdir(), `crush-happy-${randomUUID()}.sock`);
@@ -203,7 +205,7 @@ export class CrushServerBackend implements AgentBackend {
     }
 
     const command = this.options.command || 'crush';
-    const args = ['server', '--host', platform() === 'win32' ? 'tcp://127.0.0.1:0' : `unix://${this.socketPath}`];
+    const args = ['server', '--host', platform() === 'win32' ? `tcp://127.0.0.1:${this.serverPort}` : `unix://${this.socketPath}`];
     if (this.options.extraArgs) {
       args.push(...this.options.extraArgs);
     }
@@ -347,6 +349,23 @@ export class CrushServerBackend implements AgentBackend {
   private serverPort: number = 0;
 
   /**
+   * Find a free TCP port by opening a server on port 0 and immediately closing it.
+   * There's a small TOCTOU race (port could be taken between close and crush bind),
+   * but it's far more reliable than hardcoding port 0 and never discovering the real port.
+   */
+  private findFreePort(): Promise<number> {
+    return new Promise((resolve, reject) => {
+      const server = net.createServer();
+      server.listen(0, '127.0.0.1', () => {
+        const addr = server.address();
+        const port = typeof addr === 'object' && addr ? addr.port : 0;
+        server.close(() => resolve(port));
+      });
+      server.on('error', reject);
+    });
+  }
+
+  /**
    * Subscribe to SSE events from the server
    */
   private async subscribeToEvents(): Promise<void> {
@@ -366,10 +385,12 @@ export class CrushServerBackend implements AgentBackend {
 
     this.abortController = new AbortController();
 
+    const requestOpts = this.socketPath
+      ? { ...options, socketPath: this.socketPath, signal: this.abortController.signal }
+      : { ...options, hostname: '127.0.0.1', port: this.serverPort, signal: this.abortController.signal };
+
     const req = http.request(
-      this.socketPath
-        ? { ...options, socketPath: this.socketPath }
-        : { ...options, hostname: '127.0.0.1', port: this.serverPort },
+      requestOpts,
       (res) => {
         let buffer = '';
 
@@ -530,5 +551,17 @@ export class CrushServerBackend implements AgentBackend {
       }
       this.process = null;
     }
+
+    // Clean up the Unix socket file (it persists if the process was SIGKILL'd)
+    if (this.socketPath) {
+      try {
+        const fs = await import('node:fs/promises');
+        await fs.unlink(this.socketPath);
+      } catch {
+        // ENOENT is expected if the process cleaned up after itself
+      }
+    }
+
+    this.listeners = [];
   }
 }
