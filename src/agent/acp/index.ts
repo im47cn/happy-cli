@@ -9,4 +9,5 @@
 
 export { AcpSdkBackend, type AcpSdkBackendOptions } from './AcpSdkBackend';
 export { createGeminiBackend, registerGeminiAgent, type GeminiBackendOptions } from './gemini';
+export { createHermesBackend, registerHermesAgent, type HermesBackendOptions } from './hermes';
 

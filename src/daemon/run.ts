@@ -249,6 +249,13 @@ export async function startDaemon(): Promise<void> {
             extraEnv = {
               CODEX_HOME: codexHomeDir.name
             };
+          } else if (options.agent === 'hermes') {
+            extraEnv = {
+              HERMES_API_KEY: options.token
+            };
+          } else if (options.agent === 'crush') {
+            // Crush manages its own authentication via its config
+            // No special env var needed
           } else { // Assuming claude
             extraEnv = {
               CLAUDE_CODE_OAUTH_TOKEN: options.token
@@ -268,6 +275,12 @@ export async function startDaemon(): Promise<void> {
             break;
           case 'gemini':
             agentCommand = 'gemini';
+            break;
+          case 'hermes':
+            agentCommand = 'hermes';
+            break;
+          case 'crush':
+            agentCommand = 'crush';
             break;
           default:
             return {

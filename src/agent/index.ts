@@ -36,5 +36,9 @@ export function initializeAgents(): void {
   // Import and register agents
   const { registerGeminiAgent } = require('./acp/gemini');
   registerGeminiAgent();
+  const { registerHermesAgent } = require('./acp/hermes');
+  registerHermesAgent();
+  const { registerCrushAgent } = require('./crush');
+  registerCrushAgent();
 }
 
